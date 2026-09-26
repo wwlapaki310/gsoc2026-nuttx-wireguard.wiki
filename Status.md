@@ -51,9 +51,11 @@
 ### 検証の残り
 - TV extras:**chachapoly + xchacha + X25519(RFC 7748)+ BLAKE2s は完了**。残りは HKDF / full-handshake KAT
 - TZ(ゼロ化)/ TE(エントロピー・コールドブート)/ T7(soak)
-- **T5 実機** — **ESP32-S3 で in-kernel 版が実 Wi-Fi で成立(2026-09-26、ping 4/4)**。
-  Spresense は cxd56/master の early-boot 回帰(WireGuard 無関係。素の spresense:wifi も
-  同様にハング)でブロック中 — usrsock/GS2200M 経路の実機確認が残る
+- **T5 実機 — 両ボードで in-kernel 版が実 Wi-Fi で成立(2026-09-26)**。
+  ESP32-S3(ネイティブ Wi-Fi、ping 4/4)と **Spresense(GS2200M / usrsock 経由、
+  handshake + 転送 496B/496B、ping 6/6)**。Spresense の成功は **usrsock 経路の実機実証**
+  (queued-output 設計の要)。ドライバは nuttx-13.0.1 にクリーン適用。**残:** headless rcS 自動設定、
+  kernel Spresense 用の正式 Dockerfile ステージ
 - PROTECTED(MPU)ビルド / SMP / 代表ボードでのスタック実測 / 持続フラッド時の可用性
 
 ### 本人の作業(upstream 投稿)

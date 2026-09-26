@@ -13,9 +13,9 @@
 
 | 状態 | テスト |
 |---|---|
-| PASS(実行) | T0(部分)、T1、TF、**TV**(chachapoly + xchacha + X25519 + BLAKE2s KAT)、TR(部分)、TN、T3、T6(rv-virt 経由)、**T5(ESP32-S3 実機)**、T8(部分) |
+| PASS(実行) | T0(部分)、T1、TF、**TV**(chachapoly + xchacha + X25519 + BLAKE2s KAT)、TR(部分)、TN、T3、T6(rv-virt 経由)、**T5(ESP32-S3 + Spresense/usrsock 実機)**、T8(部分) |
 | BUILD のみ | qemu-armv7a:knsh(BUILD_KERNEL ビルド) |
-| kernel 版に未実施 | T4 ランタイム、T5 Spresense(cxd56 起動回帰でブロック) |
+| kernel 版に未実施 | T4 ランタイム(T5 実機は両ボード PASS) |
 | 未実装 | TV extras(HKDF / handshake KAT)、TZ、TE、T7 |
 | **FAIL(既知ブロッカー)** | **TT**(TAI64N 再起動、#14) |
 
@@ -34,7 +34,7 @@ kernel/user 分離のランタイムは T6(実カーネルビルドの完全ト�
 | **T3** | 2 ピア同時セッション保持 | sim, tap | **PASS** |
 | **T6** | BUILD_KERNEL:`rv-virt:knetnsh64`(virtio-net)で実 Linux カーネル WG と双方向トンネル + ping、`wg` は別 ELF | kernel build | **PASS** |
 | **TT** | TAI64N:再起動後 30 秒以内の再ハンドシェイク | sim + 実機 | **FAIL(#14)** — monotonic 時刻が再起動でリセット。マージ前ブロッカー |
-| **T5** | 実機(ESP32-S3 / Spresense)実 Wi-Fi | HIL | **PASS(ESP32-S3、in-kernel 版)/ Spresense ブロック** — 2026-09-26、新ドライバ+wg+crypto を esp32s3-devkit:wifi でビルド→書き込み、実 Wi-Fi で Windows 公式クライアントと双方向トンネル、ping 4/4。Spresense は cxd56/master の early-boot 回帰(素の spresense:wifi も同様にハング=WireGuard 無関係)でブロック |
+| **T5** | 実機(ESP32-S3 / Spresense)実 Wi-Fi | HIL | **PASS(両ボード、in-kernel 版)** — 2026-09-26。**ESP32-S3**(ネイティブ Wi-Fi netdev):Windows 公式クライアントと双方向トンネル、ping 10.10.0.2 4/4。**Spresense**(GS2200M / **usrsock**):`wg show` handshake + 転送 496B/496B、ping 10.11.0.2 6/6(RTT ~5-8ms)。**usrsock 経路の実機実証**(queued-output 設計の要)。ドライバは nuttx-13.0.1 にクリーン適用。備考:新規 13.0.1 clone は cxd56 early-boot でハングするが、Docker キャッシュの起動する spresense:wifi ツリー上でビルドすれば起動(cxd56 ビルド環境の癖、WireGuard 無関係) |
 
 ## 移植中に見つけ、修正したバグ
 
