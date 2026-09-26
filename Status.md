@@ -49,9 +49,11 @@
   (実装・boot 実測は済み。詳細は [[Verification]] の TV)
 
 ### 検証の残り
-- TV extras:X25519(RFC 7748)/ BLAKE2s / HKDF / full-handshake の KAT
+- TV extras:**chachapoly + xchacha + X25519(RFC 7748)+ BLAKE2s は完了**。残りは HKDF / full-handshake KAT
 - TZ(ゼロ化)/ TE(エントロピー・コールドブート)/ T7(soak)
-- **T5 実機** — kernel 版をまだ実機に焼いていない(現状は apps v0.1.1)
+- **T5 実機** — **ESP32-S3 で in-kernel 版が実 Wi-Fi で成立(2026-09-26、ping 4/4)**。
+  Spresense は cxd56/master の early-boot 回帰(WireGuard 無関係。素の spresense:wifi も
+  同様にハング)でブロック中 — usrsock/GS2200M 経路の実機確認が残る
 - PROTECTED(MPU)ビルド / SMP / 代表ボードでのスタック実測 / 持続フラッド時の可用性
 
 ### 本人の作業(upstream 投稿)
