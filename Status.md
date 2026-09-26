@@ -57,7 +57,17 @@
   通ることを示す **機能的な相互接続性**の確認であり、**並行性の故障試験ではない**
   (送信ブロック・送信中の再設定・stop timeout・IOB 枯渇は強制していない)。
   ドライバは nuttx-13.0.1 にクリーン適用。実機イメージの TAI64N は**旧 uptime 版**で #14 の証拠ではない。
-  **残:** 故障注入試験、headless rcS 自動設定、kernel Spresense 用の正式 Dockerfile ステージ
+  **early-boot ハングの原因は特定済み(2026-09-27)** — 既知の cxd56 `CONFIG_RTC_HIRES` 回帰(#9)。
+  キャッシュ非依存の再現ビルド手順あり。**残:** headless rcS 自動設定、Dockerfile ステージ化
+
+### マージ前の修正(2026-09-27 対応済み)
+
+- **#17 鍵・設定保存**: 保存失敗を成功扱いしない/置換前 unlink を廃止。
+  故障注入試験 5/5 PASS。残は ENOSPC・二重writer・SmartFS の耐電源断
+- **IOB**: 既定値に加え、明示的な `IOB_NCHAINS=0` をビルドエラーで名指し拒否
+
+優先度と完了条件の正本は
+[remaining-work.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/remaining-work.md)。
 - PROTECTED(MPU)ビルド / SMP / 代表ボードでのスタック実測 / 持続フラッド時の可用性
 
 ### 本人の作業(upstream 投稿)
