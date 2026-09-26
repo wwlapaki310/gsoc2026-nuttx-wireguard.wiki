@@ -34,7 +34,7 @@ kernel/user 分離のランタイムは T6(実カーネルビルドの完全ト�
 | **T3** | 2 ピア同時セッション保持 | sim, tap | **PASS** |
 | **T6** | BUILD_KERNEL:`rv-virt:knetnsh64`(virtio-net)で実 Linux カーネル WG と双方向トンネル + ping、`wg` は別 ELF | kernel build | **PASS** |
 | **TT** | TAI64N:再起動後 30 秒以内の再ハンドシェイク | sim + 実機 | **FAIL(#14)** — monotonic 時刻が再起動でリセット。マージ前ブロッカー |
-| **T5** | 実機(ESP32-S3 / Spresense)実 Wi-Fi | HIL | **PASS(両ボード、in-kernel 版)** — 2026-09-26。**ESP32-S3**(ネイティブ Wi-Fi netdev):Windows 公式クライアントと双方向トンネル、ping 10.10.0.2 4/4。**Spresense**(GS2200M / **usrsock**):`wg show` handshake + 転送 496B/496B、ping 10.11.0.2 6/6(RTT ~5-8ms)。**usrsock 経路の実機実証**(queued-output 設計の要)。ドライバは nuttx-13.0.1 にクリーン適用。備考:新規 13.0.1 clone は cxd56 early-boot でハングするが、Docker キャッシュの起動する spresense:wifi ツリー上でビルドすれば起動(cxd56 ビルド環境の癖、WireGuard 無関係) |
+| **T5** | 実機(ESP32-S3 / Spresense)実 Wi-Fi | HIL | **PASS(両ボード、in-kernel 版)** — 2026-09-26。**ESP32-S3**(ネイティブ Wi-Fi netdev):Windows 公式クライアントと双方向トンネル、ping 10.10.0.2 4/4。**Spresense**(GS2200M / **usrsock**):`wg show` handshake + 転送 496B/496B、ping 10.11.0.2 6/6(RTT ~5-8ms)。ドライバの送信が実際に usrsock を通る**機能的な相互接続性**の確認(**並行性の故障試験ではない** — 送信ブロック・送信中の再設定・stop timeout・IOB 枯渇は未検証)。実機は BUILD_FLAT で、KERNEL/PROTECTED 分離は示していない。実機イメージの TAI64N は**旧 uptime 版**(#14 の証拠ではない)。ドライバは nuttx-13.0.1 にクリーン適用。生ログ(伏字)は [evidence/spresense-kernel-2026-09-26.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/evidence/spresense-kernel-2026-09-26.md)。備考:新規 13.0.1 clone は cxd56 early-boot でハングするが、Docker キャッシュの起動する spresense:wifi ツリー上でビルドすれば起動(原因は未特定、WireGuard 無関係) |
 
 ## 移植中に見つけ、修正したバグ
 
@@ -42,5 +42,6 @@ kernel/user 分離のランタイムは T6(実カーネルビルドの完全ト�
 |---|---|---|---|
 | ChaCha20-Poly1305 の u64 nonce が誤バイト(データ 2 個目以降が復号失敗) | **既存 NuttX** `crypto/chachapoly.c` | T1 | counter を bytes 4..11 へ。別 `crypto:` PR |
 | 6 KB スナップショットを 3 KB カーネルスタックに確保 → ヒープ破壊 | **新規ドライバ** `wg_set_if()` | T6(BUILD_KERNEL のみ) | `kmm_malloc`/`kmm_free` へ移動 |
-| `CONFIG_IOB_NCHAINS=0` のボードでビルド失敗(`rxqueue` が不完全型 `struct iob_queue_s`) | **新規ドライバ**(設定) | T5(Spresense。esp32s3 は >0 で露見せず) | `mm/iob/Kconfig` に `default IOB_NBUFFERS if NET_WIREGUARD` |
+| `CONFIG_IOB_NCHAINS=0` のボードでビルド失敗(`rxqueue` が不完全型 `struct iob_queue_s`) | **新規ドライバ**(設定) | T5(Spresense。esp32s3 は >0 で露見せず) | `mm/iob/Kconfig` に `default IOB_NBUFFERS if NET_WIREGUARD`、加えて明示的な 0 は `wireguard.c` の `#error` で名指し拒否 |
+| `wg set private-key` が保存失敗を成功扱い(`wg_record_private_key` が void で `fopen`/`ferror`/`fclose`/`rename` を無視)。さらに置換前に `unlink` するため失敗・電源断で旧設定が消える | **新規 app** `apps/system/wg` | コードレビュー(Codex #17)を実コードで確認 | エラー伝播 + 非ゼロ終了、`wg_replace_file()` が `rename` 先行(FS が拒否した時だけ unlink フォールバック)。ビルド + T1 回帰 PASS。**故障注入の受入試験は未実施** |
 | ブロッキング送信がロックを手放し共有 cryptbuf を破壊し得る | **新規ドライバ** 送信経路 | 設計レビュー | queued output 設計([[Status]] 参照) |
