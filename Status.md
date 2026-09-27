@@ -58,13 +58,20 @@
   (送信ブロック・送信中の再設定・stop timeout・IOB 枯渇は強制していない)。
   ドライバは nuttx-13.0.1 にクリーン適用。実機イメージの TAI64N は**旧 uptime 版**で #14 の証拠ではない。
   **early-boot ハングの原因は特定済み(2026-09-27)** — 既知の cxd56 `CONFIG_RTC_HIRES` 回帰(#9)。
-  キャッシュ非依存の再現ビルド手順あり。**残:** headless rcS 自動設定、Dockerfile ステージ化
+  **再現ビルド + headless 化も完了(2026-09-27)**: `scripts/kernel/build-spresense-kernel.sh` が
+  クリーンな `nuttx-13.0.1` から #9 パッチ込みでビルド(ハッシュ出力)。rcS により
+  **シリアル無操作のリセットだけで 32 秒後に ping 6/6** を実測 = 電源投入だけのデモが成立。
+  **残:** AP/DHCP 失敗時の再試行・診断、反復コールドブート
 
 ### マージ前の修正(2026-09-27 対応済み)
 
 - **#17 鍵・設定保存**: 保存失敗を成功扱いしない/置換前 unlink を廃止。
   故障注入試験 5/5 PASS。残は ENOSPC・二重writer・SmartFS の耐電源断
 - **IOB**: 既定値に加え、明示的な `IOB_NCHAINS=0` をビルドエラーで名指し拒否
+- **#14 TAI64N(部分)**: ハンドシェイクのタイムスタンプを `CLOCK_REALTIME` 化し、
+  同一起動内の高水位で巻き戻し・重複を防止。uptime へフォールバックせず失敗を返す。
+  fork `7936d68402` にコミット済み。**RTC が無い/信頼できない構成は依然未解決**で
+  #14 はオープン(耐久性のある範囲予約は設計済み・未実装)
 
 優先度と完了条件の正本は
 [remaining-work.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/remaining-work.md)。
