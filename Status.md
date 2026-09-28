@@ -1,6 +1,6 @@
 # Status — 完了 / 残り
 
-最終更新: 2026-09-23。詳細は repo の
+最終更新: 2026-09-28。詳細は repo の
 [`docs/upstream/`](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/tree/main/docs/upstream)
 を正本とする。
 
@@ -27,10 +27,15 @@
 
 ### 設計論点の解決(2026-09-23)
 [open-questions.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/open-questions.md) より:
-- **A5(`wg_x25519.c` vendoring)→ 維持で決着** — cryptodev(`/dev/crypto`)に
-  curve25519/X25519 の演算(`CRK_*`)が無く、カーネルの `crypto/curve25519.c` は
-  PROTECTED/KERNEL ではユーザー空間から呼べない。upstream `wireguard-tools` も
-  自前の curve25519 を vendoring しており前例に一致。
+- **A5(`wg_x25519.c` vendoring)→ 維持。ただし理由は 2026-09-28 に訂正** —
+  当初「cryptodev に curve25519 の演算が無い」と記録していたが**これは誤り**。
+  `swcr_dh_make_common` が `CRK_DH_COMPUTE_KEY` を `curve25519()` として実装している
+  (`cryptosoft.c` のコメント自身が「curve25519 では p と g は固定」と書いている)。
+  真の理由は**依存の代償**で、これらのハンドラは `CRYPTO_CRYPTODEV_SOFTWARE_CRYPTO`
+  (`depends on CRYPTO_SW_AES`)でしか compile されないため、スカラー倍算 1 回のために
+  AES・3DES・Blowfish・CAST・HMAC/PBKDF2 一式をマイコンの像に引き込むことになる。
+  加えてドライバは**インタフェース公開鍵をカーネル側で導出**して `SIOCGWGIF` で返すので、
+  ユーザー空間 X25519 が要るのは**オフラインの `pubkey` だけ**。T1 が両実装を相互検証している。
 - **A6(xchacha の nonce)→ 同じ修正で修復済み** — `xchacha20poly1305_*` は
   24B nonce を HChaCha20 subkey + u64 剰余に分割し、同じ `chacha20poly1305_encrypt`
   に委譲する。よって u64 nonce 修正が cookie 経路も直す(**別修正は不要**)。
@@ -38,50 +43,56 @@
 
 ## 残っているもの
 
-### マージ前ブロッカー
-- **TAI64N(#14)** — monotonic 時刻が再起動でリセットされ、responder が
-  タイムスタンプ増加を要求するため再接続不可。再現テストは完了、
-  RTC / 永続化 / rollback の設計と実機検証は未完。
-  [tai64n-reboot.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/tai64n-reboot.md)
+### マージ前の判断として OPEN のもの
+- **TAI64N(#14)** — 時計を保持しないボードは、自分の過去のタイムスタンプを越えられず
+  **発信側としては再接続できない**。2026-09-28 に**実機で対照実験として測定完了**:
+  ボードへ何も送らない条件で、時計未設定なら **75 秒経ってもハンドシェイク成立せず**、
+  ホストから時計を設定すると **4.1 秒で成立**。変数は時計だけ。
+  なお素朴な「再起動後に ping」は 16 秒で成功してしまい**何も証明しない** —
+  ping によって**ピア側が開始**し、responder は自分のタイムスタンプを必要としないため。
+  [evidence/spresense-timestamp-2026-09-28.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/evidence/spresense-timestamp-2026-09-28.md)
+  / [tai64n-decision.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/tai64n-decision.md)。
+  **「証拠不足」ではなく「判断として」OPEN**:耐久性のある範囲予約は設計済み・未実装で、
+  NuttX に保存の耐久性契約が無いため出さない。採用した設計(realtime + 起動内高水位、
+  uptime へフォールバックしない)は Linux / wireguard-go と同じ契約で、
+  **時計が無い場合は 1 度だけ警告して結果を明示する**。
 
-### crypto: PR
-- chachapoly + xchacha の KAT を crypto: コミット(`213cd66095`)へ fold
-  (実装・boot 実測は済み。詳細は [[Verification]] の TV)
-
-### 検証の残り
-- TV extras:**chachapoly + xchacha + X25519(RFC 7748)+ BLAKE2s は完了**。残りは HKDF / full-handshake KAT
-- TZ(ゼロ化)/ TE(エントロピー・コールドブート)/ T7(soak)
-- **T5 実機 — 両ボードで in-kernel 版が実 Wi-Fi で成立(2026-09-26)**。
-  ESP32-S3(ネイティブ Wi-Fi、ping 4/4)と **Spresense(GS2200M / usrsock 経由、
-  handshake + 転送 496B/496B、ping 6/6)**。Spresense 側はドライバの送信が実際に usrsock を
-  通ることを示す **機能的な相互接続性**の確認であり、**並行性の故障試験ではない**
-  (送信ブロック・送信中の再設定・stop timeout・IOB 枯渇は強制していない)。
-  ドライバは nuttx-13.0.1 にクリーン適用。実機イメージの TAI64N は**旧 uptime 版**で #14 の証拠ではない。
-  **early-boot ハングの原因は特定済み(2026-09-27)** — 既知の cxd56 `CONFIG_RTC_HIRES` 回帰(#9)。
-  **再現ビルド + headless 化も完了(2026-09-27)**: `scripts/kernel/build-spresense-kernel.sh` が
-  クリーンな `nuttx-13.0.1` から #9 パッチ込みでビルド(ハッシュ出力)。rcS により
-  **シリアル無操作のリセットだけで 32 秒後に ping 6/6** を実測 = 電源投入だけのデモが成立。
-  **残:** AP/DHCP 失敗時の再試行・診断、反復コールドブート
-
-### マージ前の修正(2026-09-27 対応済み)
-
-- **#17 鍵・設定保存**: 保存失敗を成功扱いしない/置換前 unlink を廃止。
-  故障注入試験 5/5 PASS。残は ENOSPC・二重writer・SmartFS の耐電源断
-- **IOB**: 既定値に加え、明示的な `IOB_NCHAINS=0` をビルドエラーで名指し拒否
-- **#14 TAI64N(部分)**: ハンドシェイクのタイムスタンプを `CLOCK_REALTIME` 化し、
-  同一起動内の高水位で巻き戻し・重複を防止。uptime へフォールバックせず失敗を返す。
-  fork `7936d68402` にコミット済み。**RTC が無い/信頼できない構成は依然未解決**で
-  #14 はオープン(耐久性のある範囲予約は設計済み・未実装)
-
-優先度と完了条件の正本は
-[remaining-work.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/remaining-work.md)。
-- PROTECTED(MPU)ビルド / SMP / 代表ボードでのスタック実測 / 持続フラッド時の可用性
+### 実機が必要で未着手のもの
+- **ESP32-S3 の資源測定と BUILD_PROTECTED 実機** — `esp32s3-devkit:knsh` は PROTECTED 構成。
+  いずれもボードの接続が必要(2026-09-28 時点で接続されているのは Spresense のみ)。
+- **#17 の SmartFS 耐電源断** — DTR リセットは電源断ではないため、制御可能な電源が必要。
+- **usrsock 残件** — IOB 枯渇(`IOB_NBUFFERS` を絞った専用イメージで強制可能)、
+  送信中の Wi-Fi 喪失(AP 側の操作が必要)。
+- 反復コールドブート、AP/DHCP 失敗時の再試行・診断の作り込み。
 
 ### 本人の作業(upstream 投稿)
 - 両 fork の push、upstream/master への rebase、PR 作成、dev@ 投稿
 - 順序:#9(RTC_HIRES)→ chachapoly `crypto:` → dev@ 合意(#3)→
   PR-K1(driver)→ PR-A1(apps)
+- **PR-A1 のスタイルは PR-K1 の先行マージに依存**:vendored な `wg_x25519.c/.h` を
+  `tools/nxstyle.c` の `g_white_files[]` で除外しており、その 1 行は nuttx リポジトリ側に入る。
+
+## 2026-09-28 に完了したもの
+
+実測の詳細は [[Verification]] と
+[verification-matrix.md](https://github.com/wwlapaki310/gsoc2026-nuttx-wireguard/blob/main/docs/upstream/verification-matrix.md)。
+
+| | |
+|---|---|
+| **TP** BUILD_PROTECTED **実行** | MPU 分割で起動し、`wg` は `nuttx_user` 側、設定 ioctl が境界越えで無故障、実トンネル、`wg show` の読み方向、down/up。**既定メモリ分割のまま**。ポインタを持たない ioctl ABI が「リンクできる」ではなく「実際の特権境界を越える」ことの確認 |
+| **TS** SMP | 4 CPU で flood と再設定・down/up を並行。`d_lock` 規律が初めて実並列で競合 |
+| **TH** 実機の資源測定 | 120 秒負荷と down/up 40 回で heap・アロケーション数・IOB・スタック高水位が**完全一致**。**`wg_rx` は 1472 B / 6096 B (24.1%)** — `RXSTACKSIZE` 既定 6144 が実測で裏付けられた |
+| **TZ** ゼロ化 | 生プロセスメモリを読み、up 中 32/32 → down 後**全ゼロ**。静的鍵は設計どおり保持でコピーは**ちょうど1個**。この非対称性はドライバの Documentation に明記 |
+| **TE** 乱数 | 実機 3 回再起動で `wg genkey` 3 件すべて相違(既定の xorshift128 は定数シードで毎回同じ鍵になる罠) |
+| **T7** soak | rekey 151 回・endpoint 移動 10 回・down/up 100 回で資源がブート値に完全復帰 |
+| **TR (c)(d)** | 窓外カウンタと型・長さファジング 3099 件 |
+| **T0** スタイル | 全ソース + `.config` の鍵混入検査。ベンダ除外は `nxstyle.c` の既存機構で |
+| **TV** HKDF | ドライバ自身の HMAC/HKDF と 5.4 定数を 11/11 一致 |
+| **T8** CMake | **オブジェクトの存在まで**検査(グロブが外れると無言で登録されない壊れ方をするため)。副産物: `rv-virt:netnsh64`/`netnsh` は **stock でも** CMake で `libm.a` 欠落によりビルド不可 |
+| **#17 2 件目のバグ** | 両置換経路が固定名 `.tmp` を共有 → 片方が rename 済みだと他方は `ENOENT` で**正しい設定を消してから**やり直す。pid 付き一時名とフォールバック抑止で修正。受入試験は ENOSPC(実際に FS を満杯にする)と同時 2 ライタを含め 9/9 |
 
 ## リポジトリ状態
-- fork は upstream 未 push。`net-wireguard` HEAD `66b7403c8a` /
-  `system-wg` HEAD `24b3f311`(base upstream/master `c95c546c`)
+- fork は upstream 未 push。`net-wireguard` HEAD `b230ee4876` /
+  `system-wg` HEAD `691311a4`(base upstream/master `c95c546c`)
+- 実機 Spresense には測定用イメージ(`--measure`: `STACK_COLORATION` + procfs)が入っている。
+  ヘッドレス動作は同じで、リセットだけでトンネルが張れる。
